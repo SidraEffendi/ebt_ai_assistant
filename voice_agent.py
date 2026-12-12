@@ -20,6 +20,7 @@ On Linux:               sudo apt install portaudio19-dev python3-pyaudio espeak
 
 import io
 import os
+import re
 import sys
 
 import openai
@@ -62,6 +63,26 @@ recognizer = sr.Recognizer()
 conversation_history = []
 
 
+def _read_api_key() -> str:
+    """
+    Read the OpenRouter key on every call, so a changed secret takes effect
+    without restarting the app. Checks the environment (.env, or Streamlit
+    Cloud's top-level secrets) first, then st.secrets directly.
+    """
+    key = os.environ.get("OPENROUTER_API_KEY", "")
+    if not key:
+        try:
+            import streamlit as st
+            key = st.secrets.get("OPENROUTER_API_KEY", "")
+        except Exception:  # not running under Streamlit, or no secrets file
+            key = ""
+    # Tolerate stray whitespace or quotes pasted around the key.
+    return str(key).strip().strip('"').strip("'").strip()
+
+
+_client_key = None
+
+
 def get_client() -> OpenAI:
     """
     Create and return the OpenRouter client.
@@ -69,24 +90,44 @@ def get_client() -> OpenAI:
     We do this lazily so voice_agent.py can be safely imported by the
     Streamlit frontend. If the API key is missing, the frontend can show
     a friendly error instead of the whole app exiting during import.
+    The client is rebuilt whenever the key changes.
     """
-    global client
+    global client, _client_key
 
-    if client is not None:
-        return client
-
-    api_key = os.environ.get("OPENROUTER_API_KEY")
+    api_key = _read_api_key()
     if not api_key:
         raise RuntimeError(
             "OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your OpenRouter API key."
         )
 
-    client = OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=api_key,
-        default_headers={"X-Title": "EBT AI Assistant"},  # app name in OpenRouter's usage dashboard
-    )
+    if client is None or api_key != _client_key:
+        client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=api_key,
+            default_headers={"X-Title": "EBT AI Assistant"},  # app name in OpenRouter's usage dashboard
+        )
+        _client_key = api_key
     return client
+
+
+def describe_api_error(e: Exception) -> str:
+    """A short, user-facing reason for a failed AI request, with any key-like text removed."""
+    status = getattr(e, "status_code", None)
+    body = getattr(e, "body", None)
+    message = ""
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        message = err.get("message", "") if isinstance(err, dict) else str(err)
+    message = message or str(e) or type(e).__name__
+    message = re.sub(r"sk-or-[A-Za-z0-9-]+", "sk-or-…", message)[:300]
+    hints = {
+        401: "The OpenRouter key was rejected; check OPENROUTER_API_KEY.",
+        402: "This model needs OpenRouter credits; use a free model or add credits.",
+        404: "The model in OPENROUTER_MODEL wasn't found.",
+        429: "The model is busy or rate-limited; try again in a minute.",
+    }
+    prefix = f"{status}: " if status else f"{type(e).__name__}: "
+    return prefix + message + (f" ({hints[status]})" if status in hints else "")
 
 
 def reset_conversation() -> None:
