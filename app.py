@@ -4,7 +4,7 @@ import json
 import streamlit as st
 import streamlit.components.v1 as components
 
-from voice_agent import chat, reset_conversation, transcribe_audio_bytes
+from voice_agent import chat, describe_api_error, reset_conversation, transcribe_audio_bytes
 
 
 WELCOME_MESSAGE = (
@@ -198,12 +198,10 @@ def handle_user_prompt(prompt: str) -> None:
             )
 
         except Exception as e:
-            print(f"Frontend chat error: {e}")
+            reason = describe_api_error(e)
+            print(f"Frontend chat error: {reason}")
 
-            error_message = (
-                "Sorry, I had trouble reaching the AI service. "
-                "Please check your API key and try again."
-            )
+            error_message = f"Sorry, I had trouble reaching the AI service. {reason}"
 
             st.error(error_message)
 
