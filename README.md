@@ -11,7 +11,8 @@ The voice AI agent is an EBT application assistant that helps you get your EBT d
    ```
    OPENROUTER_API_KEY=your-key-here
    ```
-   The default model is `nvidia/nemotron-3.5-lightning:free` (free, rate-limited). To use
+   The default model is `openrouter/free`, which sends each request to a randomly chosen
+   free model (no credits needed, rate-limited). To use
    another model from https://openrouter.ai/models, also set `OPENROUTER_MODEL`, e.g.
    `OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct` (needs OpenRouter credits).
    The `.env` file is gitignored, so your key won't be committed. (You can also
