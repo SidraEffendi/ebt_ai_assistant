@@ -49,9 +49,10 @@ If user asks to switch language, please return responses in that language.
 """
 
 # OpenRouter model. Set OPENROUTER_MODEL to use any model from https://openrouter.ai/models,
-# e.g. "meta-llama/llama-3.3-70b-instruct" (needs OpenRouter credits). The default is free
-# but rate-limited; free models' providers may log prompts.
-MODEL         = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning:free")
+# e.g. "meta-llama/llama-3.3-70b-instruct" (needs OpenRouter credits). The default,
+# "openrouter/free", routes each request to a randomly chosen free model: no credits needed,
+# but rate-limited, answer style can vary between messages, and providers may log prompts.
+MODEL         = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 SPEECH_RATE   = 175   # words per minute (pyttsx3)
 SPEECH_VOLUME = 1.0   # 0.0 – 1.0
 
