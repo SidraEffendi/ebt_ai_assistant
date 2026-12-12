@@ -1,18 +1,18 @@
 """
 Voice AI Agent
 ==============
-Speak to Groq, get spoken responses back.
+Speak to an LLM through OpenRouter, get spoken responses back.
 Uses:
   - SpeechRecognition  (mic → text)
   - pyttsx3            (text → speech, offline, no API key)
-  - groq               (Groq API — free tier)
+  - openai             (OpenAI-compatible client, pointed at OpenRouter)
 
 Install:
-    pip install groq speechrecognition pyttsx3 pyaudio
+    pip install openai speechrecognition pyttsx3 pyaudio
 
-Set your free Groq API key (https://console.groq.com/keys):
-    export GROQ_API_KEY=...      # macOS / Linux
-    setx GROQ_API_KEY "..."      # Windows
+Set your OpenRouter API key (https://openrouter.ai/keys):
+    export OPENROUTER_API_KEY=...      # macOS / Linux
+    setx OPENROUTER_API_KEY "..."      # Windows
 
 On macOS you may need:  brew install portaudio
 On Linux:               sudo apt install portaudio19-dev python3-pyaudio espeak
@@ -22,8 +22,8 @@ import io
 import os
 import sys
 
-import groq
-from groq import Groq
+import openai
+from openai import OpenAI
 from dotenv import load_dotenv
 import speech_recognition as sr
 
@@ -33,7 +33,7 @@ try:
 except ImportError:
     _TTS_AVAILABLE = False
 
-# Load GROQ_API_KEY (and any other vars) from a local .env file, if present.
+# Load OPENROUTER_API_KEY (and any other vars) from a local .env file, if present.
 load_dotenv()
 
 # ─── Configuration ────────────────────────────────────────────────────────────
@@ -47,8 +47,10 @@ Do not ask for or repeat back sensitive personal information such as Social Secu
 If user asks to switch language, please return responses in that language.
 """
 
-# Groq model — swap for "llama-3.1-8b-instant" (faster) or "openai/gpt-oss-20b", etc.
-MODEL         = "llama-3.3-70b-versatile"
+# OpenRouter model. Set OPENROUTER_MODEL to use any model from https://openrouter.ai/models,
+# e.g. "meta-llama/llama-3.3-70b-instruct" (needs OpenRouter credits). The default is free
+# but rate-limited; free models' providers may log prompts.
+MODEL         = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3.5-lightning:free")
 SPEECH_RATE   = 175   # words per minute (pyttsx3)
 SPEECH_VOLUME = 1.0   # 0.0 – 1.0
 
@@ -60,9 +62,9 @@ recognizer = sr.Recognizer()
 conversation_history = []
 
 
-def get_client() -> Groq:
+def get_client() -> OpenAI:
     """
-    Create and return the Groq client.
+    Create and return the OpenRouter client.
 
     We do this lazily so voice_agent.py can be safely imported by the
     Streamlit frontend. If the API key is missing, the frontend can show
@@ -73,12 +75,17 @@ def get_client() -> Groq:
     if client is not None:
         return client
 
-    if not os.environ.get("GROQ_API_KEY"):
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
         raise RuntimeError(
-            "GROQ_API_KEY is not set. Copy .env.example to .env and add your Groq API key."
+            "OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your OpenRouter API key."
         )
 
-    client = Groq()
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=api_key,
+        default_headers={"X-Title": "EBT AI Assistant"},  # app name in OpenRouter's usage dashboard
+    )
     return client
 
 
@@ -158,19 +165,25 @@ def transcribe_audio_bytes(audio_bytes: bytes) -> str | None:
         return None
 
 def chat(user_text: str) -> str:
-    """Send user_text to Groq and return the assistant reply."""
-    groq_client = get_client()
+    """Send user_text to the LLM via OpenRouter and return the assistant reply."""
+    llm_client = get_client()
 
     conversation_history.append({"role": "user", "content": user_text})
 
-    response = groq_client.chat.completions.create(
+    response = llm_client.chat.completions.create(
         model=MODEL,
         max_tokens=512,
         messages=[{"role": "system", "content": AGENT_INSTRUCTIONS.strip()}]
         + conversation_history,
+        # Reasoning models (like the default free one) otherwise spend the whole token budget
+        # "thinking" and return nothing; short spoken replies don't need it. Ignored by other models.
+        extra_body={"reasoning": {"enabled": False}},
     )
 
-    reply = response.choices[0].message.content.strip()
+    reply = (response.choices[0].message.content or "").strip()
+    if not reply:
+        conversation_history.pop()  # don't keep a user turn that got no answer
+        raise RuntimeError("The AI returned an empty reply. Please try again.")
     conversation_history.append({"role": "assistant", "content": reply})
     return reply
 
@@ -196,7 +209,7 @@ def run():
         sys.exit(1)
 
     print("=" * 55)
-    print("  Voice AI Agent  —  powered by Groq")
+    print("  Voice AI Agent  —  powered by OpenRouter")
     print("=" * 55)
     print("  Say 'quit' or 'exit' to stop.")
     print("  Say 'change instructions' to update the agent.")
@@ -246,7 +259,7 @@ def run():
         try:
             reply = chat(user_input)
             speak(reply)
-        except groq.APIError as e:
+        except openai.APIError as e:
             print(f"   (API error: {e})")
             speak("Sorry, I had trouble reaching the AI. Please try again.")
 

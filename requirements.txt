@@ -1,4 +1,4 @@
-groq
+openai>=1.30.0
 python-dotenv
 SpeechRecognition
 streamlit>=1.39.0
